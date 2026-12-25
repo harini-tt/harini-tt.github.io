@@ -8,7 +8,7 @@
         if (e.detail > 1 && overCity(e)) e.preventDefault();
     });
     addEventListener('pointerup', (e) => {
-        const allowed = e.pointerType === 'mouse' ? overCity(e) : !e.target.closest?.('a');
+        const allowed = e.pointerType === 'mouse' ? overCity(e) : !e.target.closest?.('a, button');
         if (!e.isPrimary || e.button !== 0 || !allowed) { tap = null; return; }
         const now = { x: e.clientX, y: e.clientY, at: e.timeStamp };
         const twice = tap && now.at - tap.at < 400 && Math.hypot(now.x - tap.x, now.y - tap.y) < 30;

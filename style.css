@@ -143,7 +143,41 @@ main h1 {
 }
 
 .bio p {
+    position: relative;
     margin-bottom: 18px;
+}
+
+.egg {
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+}
+
+.egg:hover,
+.egg.on {
+    color: var(--accent);
+}
+
+.note {
+    position: absolute;
+    top: calc(100% - 3px);
+    left: 0;
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--muted);
+    opacity: 0;
+    transition: opacity 0.4s;
+}
+
+.note.on {
+    opacity: 1;
+}
+
+.note math {
+    font-size: 15px;
 }
 
 .bio .contact {
