@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>How stable are the solutions learned by SFT and RL? - Harini Thiagarajan</title>
+    <meta name="description" content="In our experiments, RL checkpoints often lose a smaller fraction of their accuracy under weight perturbations. How much of this advantage survives a change in the supervised baseline?">
+    <link rel="stylesheet" href="../blog.css?v=15">
+</head>
+<body>
+    <header>
+        <a class="home" href="../../index.html">← harini thiagarajan</a>
+        <div>
+            <h1>How stable are the solutions learned by SFT and RL?</h1>
+            <p class="subtitle">We notice RL checkpoints often lose a smaller fraction of their accuracy under weight perturbations. To what extent is this advantage intrinsic to the RL objective?</p>
+            <p class="byline">Harini Thiagarajan · MIT CSAIL · May 2026</p>
+        </div>
+    </header>
+
+    <main>
+        <nav aria-label="On this page">
+            <ol>
+                <li><a href="#introduction"><span>1</span>Introduction</a></li>
+                <li><a href="#measuring"><span>2</span>Measuring sensitivity to weight perturbations</a></li>
+                <li><a href="#sft-vs-rl"><span>3</span>Do SFT and RL learn equally stable solutions?</a></li>
+                <li><a href="#own-responses"><span>4</span>Does it help to train on the model’s own responses?</a></li>
+                <li><a href="#centering"><span>5</span>How much does reward centering matter?</a></li>
+                <li><a href="#many-responses"><span>6</span>What if we give SFT multiple responses per prompt?</a></li>
+                <li><a href="#closing"><span>7</span>Closing thoughts</a></li>
+                <li><a href="#references"><span>8</span>References</a></li>
+            </ol>
+        </nav>
+
+        <details>
+            <summary>On this page</summary>
+            <ol>
+                <li><a href="#introduction"><span>1</span>Introduction</a></li>
+                <li><a href="#measuring"><span>2</span>Measuring sensitivity to weight perturbations</a></li>
+                <li><a href="#sft-vs-rl"><span>3</span>Do SFT and RL learn equally stable solutions?</a></li>
+                <li><a href="#own-responses"><span>4</span>Does it help to train on the model’s own responses?</a></li>
+                <li><a href="#centering"><span>5</span>How much does reward centering matter?</a></li>
+                <li><a href="#many-responses"><span>6</span>What if we give SFT multiple responses per prompt?</a></li>
+                <li><a href="#closing"><span>7</span>Closing thoughts</a></li>
+                <li><a href="#references"><span>8</span>References</a></li>
+            </ol>
+        </details>
+
+        <article>
+            <h2 id="introduction"><span>1</span> Introduction</h2>
+
+            <p>Suppose we fine-tune a language model on chemistry problems. How much of its ability to do math does it lose in the process? And once we’ve taught it chemistry, how easily can we disrupt what it just learned?</p>
+
+            <p>The answer to the first question seems to depend on how we fine-tune the model. At comparable performance on a new task, <a href="https://arxiv.org/abs/2509.04259">Shenfeld et al.</a> found that online reinforcement learning (RL) preserved more of the base model’s capabilities than supervised fine-tuning (SFT). In a different setting, <a href="https://proceedings.mlr.press/v267/chu25c.html">Chu et al.</a> found that models trained with RL generalized better to unseen variants of the task they were trained on.</p>
+
+            <p>We were interested in the second question. One way to study it would be to take the SFT and RL checkpoints, train each on a new task, and measure how much their chemistry scores fall. The difficulty here is that the result would also depend on which task we picked and how we trained on it. Therefore, we started with a simpler experiment. We perturbed the weights of each checkpoint in random directions and evaluated it on the same problems.</p>
+
+            <figure>
+            <a href="fig1.webp?v=2"><img src="fig1.webp?v=2" width="2000" height="871" alt="Two illustrative post-training paths and local loss surfaces, alongside measured math accuracy retained by OLMo after SFT and GRPO."></a>
+            <figcaption><b>Figure 1.</b> The training paths and loss surfaces on the left and in the center are illustrations. On the right we plot the fraction of baseline math accuracy retained by two OLMo 3 7B checkpoints as we perturb their weights.</figcaption></figure>
+
+            <p>On math, the checkpoint trained with group relative policy optimization (GRPO) started out ahead. At the largest perturbation we tried, it retained about 91% of its original accuracy, compared with 72% for SFT. On chemistry, the SFT model was considerably more accurate to begin with. It also lost a larger fraction of its accuracy under small perturbations.</p>
+
+            <p>How much of this difference should we attribute to the training objective? In our chemistry comparison, the RL model generated 32 responses to each question as it trained. The SFT model saw a single demonstration. The two methods also differed in how they weighted correct and incorrect responses. We looked at each of these choices in turn.</p>
+
+            <p>Interestingly, we found a large difference in robustness between two models trained with exactly the same supervised objective. At the largest perturbation radius, the SFT checkpoint trained on a single response per question lost 27.0% of its baseline accuracy. An SFT checkpoint trained on 64 paraphrases of each solution lost 6.6%. The latter run also saw considerably more training data, a distinction we’ll come back to.</p>
+
+            <h2 id="measuring"><span>2</span> Measuring sensitivity to weight perturbations</h2>
+
+            <p>There are several ways to define the neighborhood of a model in weight space. For instance, adding noise of the same absolute magnitude to every tensor can perturb a small normalization vector much more severely, relative to its size, than a large weight matrix. We scale the noise separately for each tensor.</p>
+
+            <p>For every parameter tensor <math><msub><mi>W</mi><mi>ℓ</mi></msub></math>, we draw a tensor <math><msub><mi>Z</mi><mrow><mi>ℓ</mi><mo>,</mo><mi>k</mi></mrow></msub></math> of independent standard Gaussian entries and evaluate the model at</p>
+
+            <div class="equation"><math display="block"><mrow><msub><mover><mi>W</mi><mo>~</mo></mover><mrow><mi>ℓ</mi><mo>,</mo><mi>k</mi></mrow></msub><mrow><mo stretchy="false" form="prefix">(</mo><mi>ρ</mi><mo stretchy="false" form="postfix">)</mo></mrow><mo>=</mo><msub><mi>W</mi><mi>ℓ</mi></msub><mo>+</mo><mi>ρ</mi><mspace width="0.167em"></mspace><mo stretchy="false" form="prefix">‖</mo><msub><mi>W</mi><mi>ℓ</mi></msub><msub><mo stretchy="false" form="postfix">‖</mo><mi>F</mi></msub><mspace width="0.2em"/><mfrac><msub><mi>Z</mi><mrow><mi>ℓ</mi><mo>,</mo><mi>k</mi></mrow></msub><mrow><mo stretchy="false" form="prefix">‖</mo><msub><mi>Z</mi><mrow><mi>ℓ</mi><mo>,</mo><mi>k</mi></mrow></msub><msub><mo stretchy="false" form="postfix">‖</mo><mi>F</mi></msub></mrow></mfrac><mtext>.</mtext></mrow></math></div>
+
+            <p>Here <math><mi>k</mi></math> indexes a random direction for the whole model. At <math><mrow><mi>ρ</mi><mo>=</mo><mn>0.01</mn></mrow></math>, the perturbation to each tensor has 1% of that tensor’s Frobenius norm. We perturb all tensors at once, including embeddings and normalization parameters. We hold the direction fixed as we vary <math><mi>ρ</mi></math>, always starting from the original weights.</p>
+
+            <p>Let <math><mrow><msub><mi>a</mi><mi>k</mi></msub><mrow><mo stretchy="false" form="prefix">(</mo><mi>ρ</mi><mo stretchy="false" form="postfix">)</mo></mrow></mrow></math> be the accuracy at radius <math><mi>ρ</mi></math> in direction <math><mi>k</mi></math>. For the chemistry experiments, we average over <math><mi>K</mi></math> directions and report both absolute accuracy and relative accuracy loss. We compute the latter as</p>
+
+            <div class="equation"><math display="block"><mrow><mi>D</mi><mrow><mo stretchy="false" form="prefix">(</mo><mi>ρ</mi><mo stretchy="false" form="postfix">)</mo></mrow><mo>=</mo><mfrac><mn>100</mn><mi>K</mi></mfrac><munderover><mo>∑</mo><mrow><mi>k</mi><mo>=</mo><mn>1</mn></mrow><mi>K</mi></munderover><mfrac><mrow><msub><mi>a</mi><mi>k</mi></msub><mrow><mo stretchy="false" form="prefix">(</mo><mn>0</mn><mo stretchy="false" form="postfix">)</mo></mrow><mo>−</mo><msub><mi>a</mi><mi>k</mi></msub><mrow><mo stretchy="false" form="prefix">(</mo><mi>ρ</mi><mo stretchy="false" form="postfix">)</mo></mrow></mrow><mrow><msub><mi>a</mi><mi>k</mi></msub><mrow><mo stretchy="false" form="prefix">(</mo><mn>0</mn><mo stretchy="false" form="postfix">)</mo></mrow></mrow></mfrac><mtext>.</mtext></mrow></math></div>
+
+            <p>A model going from 50% to 45% accuracy loses five percentage points, or 10% of its initial accuracy. A negative value of <math><mi>D</mi></math> means that the perturbed model scored higher on average. This distinction becomes useful when comparing checkpoints whose initial scores differ by as much as 20 points.</p>
+
+            <p>How should we interpret these curves? <a href="https://arxiv.org/abs/2603.12228">Gan and Isola</a> find that the neighborhood around a pretrained model can contain many models that do better on a given task. Here we’re interested in what happens to that neighborhood <em>after</em> we explicitly train on the task.</p>
+
+            <p>One subtlety with measuring flatness is that we can make a minimum arbitrarily sharp in a ReLU network without changing the underlying function (<a href="https://proceedings.mlr.press/v70/dinh17b.html">Dinh et al., 2017</a>). Even after accounting for parameter scaling, the relationship between sharpness and generalization remains highly dependent on the experimental setting (<a href="https://arxiv.org/abs/2302.07011">Andriushchenko et al., 2023</a>). For this reason, we restrict our comparisons to checkpoints within the same model family and study how accuracy varies with perturbation.</p>
+
+            <figure>
+            <a href="fig2.webp?v=2"><img src="fig2.webp?v=2" width="2000" height="507" alt="Response generation during training, reward centering in a group of four, and multiple supervised targets per prompt."></a>
+            <figcaption><b>Figure 2.</b> Three differences between the training recipes we examine in chemistry. We vary where the training responses come from, how the reward weights each response, and how many supervised responses we give the model for a question. The four responses in (b) illustrate the calculation. The actual reward comparison uses groups of 64.</figcaption></figure>
+
+            <h2 id="sft-vs-rl"><span>3</span> Do SFT and RL learn equally stable solutions?</h2>
+
+            <h3>A task with five correct answers</h3>
+
+            <p>Consider an MNIST classifier that sees a handwritten 6. We give it credit for predicting any of 0, 2, 4, 6 or 8. This gives us a simple setting in which we can vary how many of the correct answers the learning signal rewards.</p>
+
+            <p>We train two three-layer networks from the same initialization on the same 10,000 images. For SFT, we always use 0 as the target for an even digit and 1 for an odd digit. For RL, we sample 32 predictions per image and reward each one whose parity matches the input.</p>
+
+            <p>Both networks get over 90% of the test examples right. A natural question is whether the result depends on looking only at the most likely digit. For the image of a 6, a model could move probability mass from 6 to 8 without getting any worse at the task. We therefore sum the probabilities of all five valid outputs before taking the log. For test images <math><msub><mi>x</mi><mi>j</mi></msub></math> with digit labels <math><msub><mi>y</mi><mi>j</mi></msub></math>, this gives us</p>
+
+            <div class="equation"><math display="block"><mrow><msub><mi>ℒ</mi><mtext>parity</mtext></msub><mo>=</mo><mo form="prefix">−</mo><mfrac><mn>1</mn><mi>N</mi></mfrac><munderover><mo>∑</mo><mrow><mi>j</mi><mo>=</mo><mn>1</mn></mrow><mi>N</mi></munderover><mo>log</mo><munder><mo>∑</mo><mrow><mi>c</mi><mspace width="0.167em"></mspace><mo>≡</mo><mspace width="0.167em"></mspace><msub><mi>y</mi><mi>j</mi></msub><mspace width="-0.167em"></mspace><mspace width="-0.167em"></mspace><mrow><mspace width="0.222em"></mspace><mo stretchy="false" form="prefix">(</mo><mo>mod</mo><mspace width="0.222em"></mspace><mn>2</mn><mo stretchy="false" form="postfix">)</mo></mrow></mrow></munder><msub><mi>p</mi><mi>θ</mi></msub><mrow><mo stretchy="false" form="prefix">(</mo><mi>c</mi><mo>∣</mo><msub><mi>x</mi><mi>j</mi></msub><mo stretchy="false" form="postfix">)</mo></mrow><mtext>.</mtext></mrow></math></div>
+
+            <p>For this experiment we can compute the gradient of the evaluation loss directly. We replace the random direction in each tensor with the direction of its loss gradient. At <math><mrow><mi>ρ</mi><mo>=</mo><mn>0.1</mn></mrow></math>, SFT falls to 49.3% accuracy, close to chance, while RL scores 78.2%. The SFT model also sees a much larger increase in parity loss. So the difference extends to the total probability assigned to valid answers.</p>
+
+            <figure>
+            <a href="fig3.webp?v=2"><img src="fig3.webp?v=2" width="2000" height="927" alt="Accuracy and degradation on MNIST parity, OLMo math, and Qwen chemistry. SFT starts ahead on chemistry and behind on math."></a>
+            <figcaption><b>Figure 3.</b> Top row, absolute accuracy. Bottom row, increase in parity loss (a) and relative accuracy loss (b, c). We use one gradient direction per network for parity and 25 random directions per checkpoint for the language models. The dashed line in (a) denotes chance accuracy.</figcaption></figure>
+
+            <h3>Math and chemistry</h3>
+
+            <p>On math, we find that GRPO both outperforms SFT and is more robust to weight perturbations. Evaluating OLMo 3 7B on 200 problems from MATH-500, we get 75.5% accuracy with GRPO and 68.2% with SFT. At <math><mrow><mi>ρ</mi><mo>=</mo><mn>0.1</mn></mrow></math> GRPO loses 9.2% of its baseline accuracy compared with 28.0% for SFT. We note that the two models were trained on different math datasets.</p>
+
+            <p>Would we still see this difference in robustness if SFT were the better model to begin with?</p>
+
+            <p>On chemistry, fine-tuning Qwen2.5-3B-Instruct gives us 70% accuracy with SFT and 56% with GRPO across 200 held-out questions from SciKnowEval Level 3. Despite this 14-point gap, GRPO still loses proportionally less accuracy at small and intermediate perturbation radii. At the three largest radii, the confidence intervals for the difference include zero.</p>
+
+            <p>We use this setting to investigate which aspects of RL might account for the observed difference in robustness.</p>
+
+            <h2 id="own-responses"><span>4</span> Does it help to train on the model’s own responses?</h2>
+
+            <p>A model trained with online RL encounters prefixes that its current policy actually generates. With SFT we usually decide which prefixes to train on before we start. We can study a similar distinction in distillation, where in both cases we have access to a teacher’s next-token distribution.</p>
+
+            <p>We distilled a frozen Qwen3-14B teacher into Qwen3-0.6B. In the offline run the teacher generated responses ahead of time. In the online run the student sampled fresh responses during training. In both cases we trained the student against the teacher’s next-token distribution at each prefix.</p>
+
+            <figure>
+            <a href="fig4.webp?v=2"><img src="fig4.webp?v=2" width="2000" height="699" alt="Offline and online distillation accuracy and relative accuracy loss under random weight perturbations."></a>
+            <figcaption><b>Figure 4.</b> Distillation on teacher-generated and student-generated responses. We evaluate eight directions for the offline checkpoint and ten for the online checkpoint.</figcaption></figure>
+
+            <p>The online student scored 45.5% and the offline student 41.0%. At <math><mrow><mi>ρ</mi><mo>=</mo><mn>0.01</mn></mrow></math>, the online student lost roughly 17% of its baseline accuracy, compared with 5% for the offline student. By the largest radius both scores were close to zero.</p>
+
+            <p>We therefore didn’t recover the advantage we’d seen for GRPO at small radii.</p>
+
+            <h2 id="centering"><span>5</span> How much does reward centering matter?</h2>
+
+            <p>Consider a question the model gets right once in four attempts. Using the raw correctness reward, the four responses receive weights <math><mrow><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>,</mo><mn>0</mn><mo>,</mo><mn>0</mn><mo>,</mo><mn>0</mn><mo stretchy="false" form="postfix">)</mo></mrow></math>. Subtracting the group mean gives us <math><mrow><mo stretchy="false" form="prefix">(</mo><mn>0.75</mn><mo>,</mo><mo form="prefix">−</mo><mn>0.25</mn><mo>,</mo><mo form="prefix">−</mo><mn>0.25</mn><mo>,</mo><mo form="prefix">−</mo><mn>0.25</mn><mo stretchy="false" form="postfix">)</mo></mrow></math>. The incorrect responses now contribute directly to the reward gradient.</p>
+
+            <p>We trained a separate pair of Qwen2.5-3B-Instruct models with 64 rollouts per question. For a group of size <math><mi>G</mi></math> we used</p>
+
+            <div class="equation"><math display="block"><mrow><msubsup><mi>A</mi><mi>i</mi><mtext>GRPO</mtext></msubsup><mo>=</mo><msub><mi>r</mi><mi>i</mi></msub><mo>−</mo><mfrac><mn>1</mn><mi>G</mi></mfrac><munderover><mo>∑</mo><mrow><mi>j</mi><mo>=</mo><mn>1</mn></mrow><mi>G</mi></munderover><msub><mi>r</mi><mi>j</mi></msub><mo>,</mo><mspace width="2.0em"></mspace><msubsup><mi>A</mi><mi>i</mi><mtext>REINFORCE</mtext></msubsup><mo>=</mo><msub><mi>r</mi><mi>i</mi></msub><mtext>.</mtext></mrow></math></div>
+
+            <p>We kept the KL coefficient and loss normalization fixed across both runs and disabled reward standard deviation scaling.</p>
+
+            <figure>
+            <a href="fig5.webp?v=2"><img src="fig5.webp?v=2" width="2000" height="660" alt="Relative accuracy loss is smaller with centering at the first two radii and smaller with raw rewards from 0.05 onward."></a>
+            <figcaption><b>Figure 5.</b> Reward centering with 64 rollouts per question. Panel (c) plots the relative accuracy loss of GRPO minus that of REINFORCE. Positive values favor REINFORCE.</figcaption></figure>
+
+            <p>Interestingly, whether centering helps depends on how far we perturb the weights. GRPO loses proportionally less accuracy at <math><mrow><mi>ρ</mi><mo>=</mo><mn>0.001</mn></mrow></math> and <math><mn>0.01</mn></math>, but this reverses at every measured radius from <math><mn>0.05</mn></math> onward. By <math><mn>0.1</mn></math>, GRPO has lost 33.0% of its baseline accuracy compared with just 7.4% for REINFORCE.</p>
+                
+            <p>REINFORCE also achieves considerably higher accuracy before perturbation (71.5% vs. 51.5%).</p>
+
+            <p>One thing both methods have in common, however, is that they train on multiple responses per prompt. What happens if we give SFT the same opportunity?</p>
+
+            <h2 id="many-responses"><span>6</span> What if we give SFT multiple responses per prompt?</h2>
+
+            <p>Both reward-based methods train on groups of responses to the same question. We wanted to know how much room there was to improve the stability of the supervised model simply by changing the set of demonstrations it trained on.</p>
+
+            <p>For each of 2,670 chemistry questions we asked a model to paraphrase a teacher’s worked solution. We wanted to vary the wording while keeping the reasoning steps, numerical quantities and final answer fixed. We verified the answer letters and filtered duplicate responses.</p>
+
+            <p>We then fine-tuned Qwen2.5-3B-Instruct with 1, 8, 16, 32 or 64 responses per prompt, using the same next-token prediction objective. Each run went through the dataset once. We increased gradient accumulation with the response count so that every run took 167 optimizer steps.</p>
+
+            <figure>
+            <a href="fig6.webp?v=2"><img src="fig6.webp?v=2" width="2000" height="648" alt="Five SFT runs. At the largest tested radius relative accuracy loss decreases with each increase in responses per prompt."></a>
+            <figcaption><b>Figure 6.</b> Absolute chemistry accuracy (a), relative accuracy loss (b), and relative accuracy loss at the largest radius (c). Each curve represents a single SFT run. The intervals reflect variation across 25 perturbation directions.</figcaption></figure>
+
+            <p>The one-response model scored 70.0% on the unperturbed evaluation and the 64-response model scored 63.5%. At <math><mrow><mi>ρ</mi><mo>=</mo><mn>0.1</mn></mrow></math> the same two checkpoints scored 51.1% and 59.3%. A 6.5-point lead for the one-response model became an 8.2-point lead for the 64-response model.</p>
+
+            <p>At this radius, we see a trend that every increase in the number of responses came with a smaller relative accuracy loss.</p>
+
+            <div class="scroll"><table>
+            <thead>
+            <tr>
+            <th>Responses per prompt</th>
+            <th>Responses per update</th>
+            <th>Training tokens</th>
+            <th>Relative accuracy loss at <math><mrow><mi>ρ</mi><mo>=</mo><mn>0.1</mn></mrow></math></th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr>
+            <td>1</td>
+            <td>16</td>
+            <td>1.58M</td>
+            <td>27.0%</td>
+            </tr>
+            <tr>
+            <td>8</td>
+            <td>128</td>
+            <td>11.21M</td>
+            <td>16.2%</td>
+            </tr>
+            <tr>
+            <td>16</td>
+            <td>256</td>
+            <td>22.43M</td>
+            <td>11.7%</td>
+            </tr>
+            <tr>
+            <td>32</td>
+            <td>512</td>
+            <td>44.88M</td>
+            <td>9.8%</td>
+            </tr>
+            <tr>
+            <td>64</td>
+            <td>1,024</td>
+            <td>89.00M</td>
+            <td>6.6%</td>
+            </tr>
+            </tbody>
+            </table></div>
+
+            <div class="legend"><b>Table 1.</b> The number of optimizer steps is fixed across runs. Batch sizes are nominal and the last batch can be smaller. Token counts include the prompt, although we compute the supervised loss only on completion tokens.</div>
+
+            <p>We were able to substantially improve robustness without changing the supervised objective. What’s less clear is whether the diversity of the demonstrations mattered. While we matched optimizer steps across runs, the 64-response run saw roughly 56× as many tokens and used a 64× larger effective batch size. Would we have seen similar gains had we simply repeated each solution 64 times?</p>
+
+            <h2 id="closing"><span>7</span> Closing thoughts</h2>
+
+            <p>We started out interested in whether RL learns more robust solutions than SFT. What we found particularly interesting was how much of the variation in robustness occurred within each post-training method.</p>
+
+            <p>At <math><mrow><mi>ρ</mi><mo>=</mo><mn>0.1</mn></mrow></math>, removing group-mean reward centering reduced relative accuracy loss by 25.6 percentage points. Within SFT, going from one to 64 responses per prompt reduced it by 20.4 percentage points. At smaller perturbation radii, we could even reverse the relative ordering of SFT and GRPO without touching the RL checkpoint.</p>
+
+            <p>We routinely treat the number of rollouts per prompt as a hyperparameter in RL. Perhaps we should be doing the same with the number of demonstrations per prompt in SFT.</p>
+
+            <h2 id="references"><span>8</span> References</h2>
+
+            <ol>
+            <li>Chu et al. <a href="https://proceedings.mlr.press/v267/chu25c.html">SFT Memorizes, RL Generalizes</a>. ICML, 2025.</li>
+            <li>Shenfeld, Pari and Agrawal. <a href="https://arxiv.org/abs/2509.04259">RL’s Razor</a>. 2025.</li>
+            <li>Dinh et al. <a href="https://proceedings.mlr.press/v70/dinh17b.html">Sharp Minima Can Generalize For Deep Nets</a>. ICML, 2017.</li>
+            <li>Andriushchenko et al. <a href="https://arxiv.org/abs/2302.07011">A Modern Look at the Relationship between Sharpness and Generalization</a>. ICML, 2023.</li>
+            <li>Gan and Isola. <a href="https://arxiv.org/abs/2603.12228">Neural Thickets</a>. 2026.</li>
+            <li>Qi et al. <a href="https://arxiv.org/abs/2310.03693">Fine-tuning Aligned Language Models Compromises Safety, Even When Users Do Not Intend To!</a>. ICLR, 2024.</li>
+            </ol>
+        </article>
+    </main>
+</body>
+</html>
