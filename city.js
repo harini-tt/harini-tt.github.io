@@ -181,7 +181,7 @@
     }, { passive: true });
 
     if (!still) {
-        const overCity = (e) => e.target.matches?.('html, body, .container, main, .intro');
+        const overCity = (e) => e.target.matches?.('html, body, .container, main, .intro, .lists');
         const fly = (amount) => { goal += Math.max(-9, Math.min(9, amount)); };
 
         addEventListener('wheel', (e) => {

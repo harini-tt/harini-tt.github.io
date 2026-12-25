@@ -67,7 +67,7 @@ body::before {
     position: fixed;
     inset: 0;
     z-index: -1;
-    background: radial-gradient(ellipse 52% 78% at 34% 50%, rgb(31 19 27 / 0.88) 0, rgb(31 19 27 / 0.8) 55%, transparent 100%);
+    background: radial-gradient(ellipse 62% 95% at 38% 50%, rgb(31 19 27 / 0.88) 0, rgb(31 19 27 / 0.8) 60%, transparent 100%);
 }
 
 .container {
@@ -180,6 +180,49 @@ main h1 {
     text-decoration: none;
 }
 
+/* Home page lists */
+.lists {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 56px;
+    max-width: 780px;
+    margin-top: 52px;
+}
+
+.lists h2 {
+    font-size: 24px;
+    font-weight: 300;
+    letter-spacing: -0.02em;
+    color: var(--bright);
+    margin-bottom: 10px;
+}
+
+.lists ul {
+    list-style: none;
+}
+
+.lists li {
+    font-size: 15px;
+    line-height: 1.5;
+    margin-bottom: 11px;
+}
+
+.lists b {
+    font-weight: 400;
+    color: var(--bright);
+}
+
+.lists span {
+    color: var(--muted);
+    white-space: nowrap;
+}
+
+.lists .meta {
+    display: block;
+    font-size: 13px;
+    white-space: normal;
+}
+
 /* Research & Project items */
 .research-item,
 .project-item {
@@ -241,6 +284,12 @@ main h1 {
     .intro {
         grid-template-columns: 1fr;
         gap: 36px;
+    }
+
+    .lists {
+        grid-template-columns: 1fr;
+        gap: 36px;
+        margin-top: 40px;
     }
 
     .polaroid {
