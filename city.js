@@ -198,7 +198,7 @@
         aimY = e.clientY / innerHeight - 0.5;
         const x = e.clientX - innerWidth * (wide() ? 0.39 : 0.5);
         const y = e.clientY - innerHeight / 2;
-        if (last) target -= (1.3 * (last.x * y - last.y * x)) / (x * x + y * y + 120 * 120);
+        if (last) target -= (0.4 * (last.x * y - last.y * x)) / (x * x + y * y + 120 * 120);
         last = { x, y };
     });
     addEventListener('scroll', () => {
