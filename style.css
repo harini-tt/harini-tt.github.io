@@ -1,3 +1,11 @@
+@property --night { syntax: '<color>'; inherits: true; initial-value: #1f131b; }
+@property --text { syntax: '<color>'; inherits: true; initial-value: #eadfe1; }
+@property --bright { syntax: '<color>'; inherits: true; initial-value: #fbeeea; }
+@property --muted { syntax: '<color>'; inherits: true; initial-value: #bda5ae; }
+@property --accent { syntax: '<color>'; inherits: true; initial-value: #f2b5b0; }
+@property --frame { syntax: '<color>'; inherits: true; initial-value: #f4ebe6; }
+@property --shadow { syntax: '<color>'; inherits: true; initial-value: rgb(8 3 6 / 0.6); }
+
 :root {
     color-scheme: dark;
     --night: #1f131b;
@@ -5,6 +13,19 @@
     --bright: #fbeeea;
     --muted: #bda5ae;
     --accent: #f2b5b0;
+    --frame: #f4ebe6;
+    --shadow: rgb(8 3 6 / 0.6);
+}
+
+:root.light {
+    color-scheme: light;
+    --night: #fff0f6;
+    --text: #391a42;
+    --bright: #391a42;
+    --muted: #7a4a7c;
+    --accent: #c81770;
+    --frame: #fffdfa;
+    --shadow: rgb(140 40 110 / 0.3);
 }
 
 :root.paper {
@@ -21,6 +42,11 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
+    :root {
+        transition: 0.9s ease;
+        transition-property: --night, --text, --bright, --muted, --accent, --frame, --shadow;
+    }
+
     @view-transition {
         navigation: auto;
     }
@@ -34,6 +60,7 @@
 
 html {
     background: var(--night);
+    touch-action: manipulation;
 }
 
 body {
@@ -67,7 +94,7 @@ body::before {
     position: fixed;
     inset: 0;
     z-index: -1;
-    background: radial-gradient(ellipse 62% 95% at 38% 50%, rgb(31 19 27 / 0.88) 0, rgb(31 19 27 / 0.8) 60%, transparent 100%);
+    background: radial-gradient(ellipse 62% 95% at 38% 50%, color-mix(in srgb, var(--night) 88%, transparent) 0, color-mix(in srgb, var(--night) 80%, transparent) 60%, transparent 100%);
 }
 
 .container {
@@ -130,8 +157,8 @@ main h1 {
     order: 1;
     margin-top: 8px;
     padding: 13px 13px 46px;
-    background: #f4ebe6;
-    box-shadow: 0 18px 50px rgb(8 3 6 / 0.6);
+    background: var(--frame);
+    box-shadow: 0 18px 50px var(--shadow);
     transform-origin: 50% -30px;
     transform: rotate(calc(3deg + var(--sway, 0deg)));
 }
@@ -152,7 +179,7 @@ main h1 {
     height: 262px;
     object-fit: cover;
     object-position: 50% 40%;
-    border: 13px solid #f4ebe6;
+    border: 13px solid var(--frame);
 }
 
 .bio .links,
@@ -303,6 +330,6 @@ main h1 {
     }
 
     body::before {
-        background: rgb(31 19 27 / 0.8);
+        background: color-mix(in srgb, var(--night) 80%, transparent);
     }
 }

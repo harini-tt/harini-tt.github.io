@@ -1,4 +1,24 @@
 (() => {
+    const root = document.documentElement;
+    const overCity = (e) => e.target.matches?.('html, body, .container, main, .intro, .lists');
+    let onSwitch = () => {};
+    let tap = null;
+
+    addEventListener('mousedown', (e) => {
+        if (e.detail > 1 && overCity(e)) e.preventDefault();
+    });
+    addEventListener('pointerup', (e) => {
+        const allowed = e.pointerType === 'mouse' ? overCity(e) : !e.target.closest?.('a');
+        if (!e.isPrimary || e.button !== 0 || !allowed) { tap = null; return; }
+        const now = { x: e.clientX, y: e.clientY, at: e.timeStamp };
+        const twice = tap && now.at - tap.at < 400 && Math.hypot(now.x - tap.x, now.y - tap.y) < 30;
+        tap = twice ? null : now;
+        if (!twice) return;
+        const light = root.classList.toggle('light');
+        try { localStorage.setItem('theme', light ? 'light' : 'dark'); } catch {}
+        onSwitch();
+    });
+
     const canvas = document.createElement('canvas');
     canvas.className = 'city';
     canvas.setAttribute('aria-hidden', 'true');
@@ -7,8 +27,8 @@
     document.body.prepend(canvas);
 
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const root = document.documentElement;
     const HAZE = [0.205, 0.125, 0.16];
+    const DAY_HAZE = [1, 0.941, 0.965];
 
     const VERT = `#version 300 es
     in vec3 pos; in vec2 uv; in vec3 info;
@@ -26,7 +46,7 @@
     const FRAG = `#version 300 es
     precision highp float;
     in vec2 vUv; in vec3 vInfo; in float vDist, vAhead;
-    uniform float time; uniform vec3 haze;
+    uniform float time, day; uniform vec3 haze;
     out vec4 color;
     float hash(vec2 p) {
         vec3 q = fract(vec3(p.xyx) * .1031);
@@ -37,6 +57,8 @@
         if (hash(gl_FragCoord.xy) > smoothstep(1.8, 3., vAhead)) discard;
         float seed = vInfo.x, high = vInfo.y, face = vInfo.z;
         vec3 c = mix(vec3(.050, .030, .044), vec3(.085, .052, .068), face);
+        vec3 d = face > 1.5 ? vec3(1., .678, .855) : face > .8 ? vec3(.969, .475, .729) : vec3(.694, .541, .910);
+        if (face > 1.5 && high < .01) d = mix(d, haze, .45);
         if (face < 1.5) {
             vec2 cell = floor(vUv), at = fract(vUv), w = fwidth(vUv);
             float busy = .10 + .45 * pow(fract(seed * 7.13), 1.6);
@@ -49,8 +71,11 @@
             float t = hash(cell.yx + seed * 3.);
             vec3 tint = t < .62 ? vec3(1., .86, .76) : t < .86 ? vec3(1., .60, .58) : vec3(.80, .82, 1.);
             c += tint * glow * shape * 1.3;
+            vec3 pane = t < .6 ? vec3(1., .196, .580) : vec3(1., .976, .839);
+            d = mix(d, pane, min(1., lit * 1.2) * shape * .9);
         }
         c += vec3(.62, .27, .29) * exp(-high * 2.2) * .34;
+        c = mix(c, d, day);
         c = mix(c, haze, 1. - exp(-pow(vDist * .043, 2.)));
         c += (hash(gl_FragCoord.xy + fract(time) * 61.) - .5) * .022;
         color = vec4(c, 1.);
@@ -140,11 +165,9 @@
         gl.vertexAttribPointer(i, length, gl.FLOAT, false, 32, offset);
     }
     const u = Object.fromEntries(
-        ['roll', 'aspect', 'shift', 'travel', 'look', 'time', 'haze'].map((n) => [n, gl.getUniformLocation(prog, n)])
+        ['roll', 'aspect', 'shift', 'travel', 'look', 'time', 'haze', 'day'].map((n) => [n, gl.getUniformLocation(prog, n)])
     );
     gl.enable(gl.DEPTH_TEST);
-    gl.clearColor(...HAZE, 1);
-    gl.uniform3f(u.haze, ...HAZE);
 
     const recall = (key) => {
         try { return parseFloat(sessionStorage.getItem(key)); } catch { return NaN; }
@@ -161,6 +184,9 @@
             sessionStorage.setItem('city-travel', travel % LOOP);
         } catch {}
     });
+
+    const isLight = () => (root.classList.contains('light') ? 1 : 0);
+    let day = isLight();
 
     const wide = () => innerWidth > 760;
     let last = null;
@@ -181,7 +207,6 @@
     }, { passive: true });
 
     if (!still) {
-        const overCity = (e) => e.target.matches?.('html, body, .container, main, .intro, .lists');
         const fly = (amount) => { goal += Math.max(-9, Math.min(9, amount)); };
 
         addEventListener('wheel', (e) => {
@@ -210,12 +235,17 @@
         const t = still ? 0 : ms / 1000;
         if (!still) {
             roll += (target - roll) * (1 - Math.exp(-dt * 2.2));
+            day += (isLight() - day) * (1 - Math.exp(-dt * 4));
             travel += (goal - travel) * (1 - Math.exp(-dt * 3.5));
             lookX += (aimX - lookX) * (1 - Math.exp(-dt * 3));
             lookY += (aimY - lookY) * (1 - Math.exp(-dt * 3));
             const sway = Math.max(-9, Math.min(9, (roll - target) * 7));
             root.style.setProperty('--sway', `${sway.toFixed(2)}deg`);
         }
+        const haze = HAZE.map((v, i) => v + (DAY_HAZE[i] - v) * day);
+        gl.clearColor(...haze, 1);
+        gl.uniform3f(u.haze, ...haze);
+        gl.uniform1f(u.day, day);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
         gl.uniform1f(u.roll, roll + Math.sin(t * 0.07) * 0.07);
         gl.uniform1f(u.aspect, innerWidth / innerHeight);
@@ -240,6 +270,11 @@
         if (still) draw(0);
     }
     addEventListener('resize', resize);
+    onSwitch = () => {
+        if (!still) return;
+        day = isLight();
+        draw(0);
+    };
     resize();
     if (!still) requestAnimationFrame(draw);
 })();
