@@ -228,6 +228,8 @@
         }, { passive: false });
     }
 
+    const FALL = 0.3;
+    let fall = 0;
     let before = 0;
     function draw(ms) {
         const dt = Math.min(0.05, (ms - before) / 1000);
@@ -236,6 +238,8 @@
         if (!still) {
             roll += (target - roll) * (1 - Math.exp(-dt * 2.2));
             day += (isLight() - day) * (1 - Math.exp(-dt * 4));
+            fall += (FALL - fall) * (1 - Math.exp(-dt * 0.25));
+            goal += fall * dt;
             travel += (goal - travel) * (1 - Math.exp(-dt * 3.5));
             lookX += (aimX - lookX) * (1 - Math.exp(-dt * 3));
             lookY += (aimY - lookY) * (1 - Math.exp(-dt * 3));
